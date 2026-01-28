@@ -1,0 +1,77 @@
+---
+- name: Manage EC2 instances based on Tags
+  hosts: all
+  become: yes
+  gather_facts: yes
+
+  tasks:
+    # ---------------------------------------------------------
+    # 1. Check Owner Tag
+    # ---------------------------------------------------------
+    - name: Verify Owner tag
+      meta: end_host
+      when: ec2_tags['Owner'] is not defined or ec2_tags['Owner'] is not search('aviad_slave')
+
+    # ---------------------------------------------------------
+    # 2. Update Hostname
+    # ---------------------------------------------------------
+    - name: Set system hostname based on Name tag
+      hostname:
+        name: "{{ ec2_tags.Name }}"
+      when: ec2_tags.Name is defined
+
+    # ---------------------------------------------------------
+    # 3 & 4. Install Service (Version Handling)
+    # ---------------------------------------------------------
+    - name: Install latest version of service (if Version tag is empty)
+      apt:
+        # תיקון חכם: אם כתוב mysql, מתקין mysql-server. לכל השאר משתמש בשם הרגיל.
+        name: "{{ 'mysql-server' if ec2_tags.Service == 'mysql' else ec2_tags.Service }}"
+        state: latest
+        update_cache: yes
+      when: ec2_tags.Service is defined and (ec2_tags.Version is not defined or ec2_tags.Version == '')
+      notify: Enable and Start Service
+
+    - name: Install specific version of service (downgrade allowed)
+      apt:
+        # אותו תיקון גם כאן
+        name: "{{ 'mysql-server' if ec2_tags.Service == 'mysql' else ec2_tags.Service }}={{ ec2_tags.Version }}*"
+        state: present
+        allow_downgrade: yes
+        update_cache: yes
+      when: ec2_tags.Service is defined and ec2_tags.Version is defined and ec2_tags.Version != ''
+      notify: Enable and Start Service
+
+    # ---------------------------------------------------------
+    # 5. Create Cron for Restart
+    # ---------------------------------------------------------
+    - name: Parse Restart Tag for Day and Time
+      set_fact:
+        # Extract Day (e.g., Sunday)
+        restart_day_raw: "{{ ec2_tags.Restart | regex_search('^(\\w+)', '\\1') | first }}"
+        # Extract Time (e.g., 6:00) or detect Midnight
+        restart_time_raw: "{{ '00:00' if 'midnight' in ec2_tags.Restart | lower else (ec2_tags.Restart | regex_search('(\\d{1,2}:\\d{2})', '\\1') | first) }}"
+      when: ec2_tags.Restart is defined
+
+    - name: Convert Day Name to Cron Number
+      set_fact:
+        cron_weekday: "{{ {'Sunday':0, 'Monday':1, 'Tuesday':2, 'Wednesday':3, 'Thursday':4, 'Friday':5, 'Saturday':6}[restart_day_raw] }}"
+        cron_hour: "{{ restart_time_raw.split(':')[0] }}"
+        cron_minute: "{{ restart_time_raw.split(':')[1] }}"
+      when: ec2_tags.Restart is defined and restart_day_raw is defined
+
+    - name: Create Restart Cron Job
+      cron:
+        name: "Ansible Managed Restart"
+        job: "/sbin/shutdown -r now"
+        weekday: "{{ cron_weekday }}"
+        hour: "{{ cron_hour }}"
+        minute: "{{ cron_minute }}"
+      when: ec2_tags.Restart is defined
+
+  handlers:
+    - name: Enable and Start Service
+      service:
+        name: "{{ ec2_tags.Service }}"
+        state: started
+        enabled: yes
