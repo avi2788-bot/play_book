@@ -25,7 +25,6 @@
     # ---------------------------------------------------------
     - name: Install latest version of service (if Version tag is empty)
       apt:
-        # תיקון חכם: אם כתוב mysql, מתקין mysql-server. לכל השאר משתמש בשם הרגיל.
         name: "{{ 'mysql-server' if ec2_tags.Service == 'mysql' else ec2_tags.Service }}"
         state: latest
         update_cache: yes
@@ -34,7 +33,6 @@
 
     - name: Install specific version of service (downgrade allowed)
       apt:
-        # אותו תיקון גם כאן
         name: "{{ 'mysql-server' if ec2_tags.Service == 'mysql' else ec2_tags.Service }}={{ ec2_tags.Version }}*"
         state: present
         allow_downgrade: yes
