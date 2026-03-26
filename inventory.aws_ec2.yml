@@ -3,8 +3,6 @@ regions:
   - us-east-1
 compose:
   ec2_tags: tags
-# סינון השרתים מול ה-API של AWS
 filters:
   tag:Owner: "aviad_slave*"
-  instance-state-name: [running] # מומלץ: למשוך רק שרתים שדלוקים כרגע
-
+  instance-state-name: [running]
